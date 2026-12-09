@@ -19,6 +19,10 @@ h1{font-size:22px;margin-bottom:4px}
 .score-box{text-align:center}
 .score-val{font-size:24px;font-weight:700;color:#4caf50}
 .score-lbl{font-size:11px;color:#666}
+.diff-bar{display:flex;gap:8px;margin-bottom:12px}
+.diff-btn{padding:6px 18px;border:1px solid #4caf50;background:transparent;color:#4caf50;border-radius:8px;font-size:13px;cursor:pointer;transition:background .15s,color .15s}
+.diff-btn:hover{background:rgba(76,175,80,.15)}
+.diff-btn.active{background:#4caf50;color:#fff;font-weight:600}
 canvas{border:2px solid #4caf50;border-radius:8px;background:#16213e;box-shadow:0 0 20px rgba(76,175,80,.15)}
 .controls{margin-top:16px;text-align:center}
 .controls p{font-size:12px;color:#888;margin-bottom:8px}
@@ -46,6 +50,11 @@ canvas{border:2px solid #4caf50;border-radius:8px;background:#16213e;box-shadow:
 <div class="score-box"><div class="score-val" id="best">0</div><div class="score-lbl">最高分</div></div>
 <div class="score-box"><div class="score-val" id="speed">1</div><div class="score-lbl">速度</div></div>
 </div>
+<div class="diff-bar" id="difficultyBar">
+<button class="diff-btn" data-diff="easy" onclick="setDifficulty('easy')">简单</button>
+<button class="diff-btn active" data-diff="normal" onclick="setDifficulty('normal')">普通</button>
+<button class="diff-btn" data-diff="hard" onclick="setDifficulty('hard')">困难</button>
+</div>
 <canvas id="game" width="400" height="400"></canvas>
 <div class="controls">
 <p>键盘控制：↑ ↓ ← → 或 WASD · 空格暂停</p>
@@ -69,21 +78,62 @@ canvas{border:2px solid #4caf50;border-radius:8px;background:#16213e;box-shadow:
 </div>
 <script>
 var CELL=20,COLS=20,ROWS=20;
+var DIFFICULTY={
+easy:{obstacles:0,base:150},
+normal:{obstacles:12,base:140},
+hard:{obstacles:24,base:130}
+};
+var currentDifficulty='normal';
 var canvas=document.getElementById('game');
 var ctx=canvas.getContext('2d');
 var snake,dir,nextDir,food,score,best=0,level,timer,paused,running;
+var obstacles=[],baseInterval=DIFFICULTY[currentDifficulty].base;
 function init(){
 snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];
 dir={x:1,y:0};nextDir={x:1,y:0};
 score=0;level=1;paused=false;
+baseInterval=DIFFICULTY[currentDifficulty].base;
+generateObstacles(DIFFICULTY[currentDifficulty].obstacles);
 placeFood();updateUI();
 }
-function placeFood(){
-var valid=false;
-while(!valid){
-food={x:Math.floor(Math.random()*COLS),y:Math.floor(Math.random()*ROWS)};
-valid=!snake.some(function(s){return s.x===food.x&&s.y===food.y});
+function setDifficulty(key){
+if(!DIFFICULTY[key])return;
+currentDifficulty=key;
+var btns=document.querySelectorAll('#difficultyBar .diff-btn');
+for(var i=0;i<btns.length;i++){
+if(btns[i].getAttribute('data-diff')===key)btns[i].classList.add('active');
+else btns[i].classList.remove('active');
 }
+}
+function isObstacle(x,y){
+return obstacles.some(function(o){return o.x===x&&o.y===y;});
+}
+function generateObstacles(count){
+obstacles=[];
+var free=[];
+for(var x=0;x<COLS;x++){
+for(var y=0;y<ROWS;y++){
+var onSnake=snake.some(function(s){return s.x===x&&s.y===y;});
+if(!onSnake)free.push({x:x,y:y});
+}
+}
+for(var i=free.length-1;i>0;i--){
+var j=Math.floor(Math.random()*(i+1));
+var t=free[i];free[i]=free[j];free[j]=t;
+}
+var n=Math.min(count,free.length);
+for(var k=0;k<n;k++)obstacles.push(free[k]);
+}
+function placeFood(){
+var free=[];
+for(var x=0;x<COLS;x++){
+for(var y=0;y<ROWS;y++){
+var onSnake=snake.some(function(s){return s.x===x&&s.y===y;});
+if(!onSnake&&!isObstacle(x,y))free.push({x:x,y:y});
+}
+}
+if(free.length===0){food=null;return;}
+food=free[Math.floor(Math.random()*free.length)];
 }
 function updateUI(){
 document.getElementById('score').textContent=score;
@@ -100,14 +150,14 @@ function tick(){
 if(paused)return;
 dir=nextDir;
 var head={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
-if(head.x<0||head.x>=COLS||head.y<0||head.y>=ROWS||snake.some(function(s){return s.x===head.x&&s.y===head.y})){
+if(head.x<0||head.x>=COLS||head.y<0||head.y>=ROWS||isObstacle(head.x,head.y)||snake.some(function(s){return s.x===head.x&&s.y===head.y})){
 gameOver();return;
 }
 snake.unshift(head);
-if(head.x===food.x&&head.y===food.y){
+if(food&&head.x===food.x&&head.y===food.y){
 score+=10;
 if(score>best)best=score;
-if(score%50===0){level++;clearInterval(timer);timer=setInterval(tick,Math.max(60,150-level*10));}
+if(score%50===0){level++;clearInterval(timer);timer=setInterval(tick,Math.max(60,baseInterval-level*10));}
 placeFood();
 }else{
 snake.pop();
@@ -117,10 +167,18 @@ updateUI();draw();
 function draw(){
 ctx.fillStyle='#16213e';
 ctx.fillRect(0,0,canvas.width,canvas.height);
+obstacles.forEach(function(o){
+ctx.fillStyle='#5c6bc0';
+ctx.fillRect(o.x*CELL+1,o.y*CELL+1,CELL-2,CELL-2);
+ctx.fillStyle='#3949ab';
+ctx.fillRect(o.x*CELL+4,o.y*CELL+4,CELL-8,CELL-8);
+});
 ctx.fillStyle='#f44336';
+if(food){
 ctx.beginPath();
 ctx.arc(food.x*CELL+CELL/2,food.y*CELL+CELL/2,CELL/2-2,0,Math.PI*2);
 ctx.fill();
+}
 snake.forEach(function(s,i){
 if(i===0){
 ctx.fillStyle='#4caf50';
@@ -139,7 +197,7 @@ document.getElementById('pauseBtn').disabled=false;
 document.getElementById('pauseBtn').textContent='暂停';
 init();running=true;
 clearInterval(timer);
-timer=setInterval(tick,150);
+timer=setInterval(tick,baseInterval);
 draw();
 }
 function togglePause(){
